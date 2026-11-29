@@ -123,19 +123,19 @@ impl TrapContext {
         self.gpr[2]
     }
 
-    /// 将保存的 `scause` 解码为标准 S-mode 中断或异常。
+    /// 将保存的 `scause` 解码为 `riscv` 枚举已收录的 S-mode 中断或异常。
     ///
     /// # Errors
     ///
-    /// 编码不属于标准枚举时，返回原始原因码及其中断或异常分类。
+    /// 当原因编码未被 [`Interrupt`] 或 [`Exception`] 枚举收录时，返回保留中断或异常分类及原始编号的 `Err`。
     pub fn cause(&self) -> Result<Trap<Interrupt, Exception>, Trap<usize, usize>> {
         let raw = Scause::from_bits(self.scause).cause();
         raw.try_into().map_err(|_| raw)
     }
 
     /// 返回用于内核 Trap 日志的原因描述。
-    pub(crate) fn cause_for_log(&self) -> impl fmt::Display + '_ {
-        CauseDisplay(self)
+    pub(crate) fn cause_for_log(&self) -> impl fmt::Display {
+        CauseDisplay(self.cause())
     }
 
     /// 判断保存的 Trap 是否为断点异常。
@@ -160,11 +160,11 @@ impl TrapContext {
     }
 }
 
-struct CauseDisplay<'a>(&'a TrapContext);
+struct CauseDisplay(Result<Trap<Interrupt, Exception>, Trap<usize, usize>>);
 
-impl fmt::Display for CauseDisplay<'_> {
+impl fmt::Display for CauseDisplay {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0.cause() {
+        match self.0 {
             Ok(Trap::Interrupt(cause)) => write!(f, "interrupt: {cause:?}"),
             Ok(Trap::Exception(cause)) => write!(f, "exception: {cause:?}"),
             Err(Trap::Interrupt(code)) => write!(f, "interrupt: unknown interrupt code {code}"),
