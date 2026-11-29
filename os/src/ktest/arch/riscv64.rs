@@ -26,8 +26,12 @@ extern "C" {
 }
 
 const SSTATUS_SPP: usize = 1 << 8;
-// 按特权规范独立列出 SIE、SPIE、VS、FS 和 XS，确保生产掩码漏位时自检仍能覆盖对应位。
+// 按特权规范独立列出 SIE、SPIE、VS、FS 和 XS，用于保存态断言（不复用生产常量 `DISABLED_STATUS`）。
 const SSTATUS_DISABLED_MASK: usize = (1 << 1) | (1 << 5) | (3 << 9) | (3 << 13) | (3 << 15);
+// 返回路径故障注入仅置位可写且能通过返回后状态断言观测到的位（SPIE、VS、FS）：
+// `sret` 会用 `SPIE` 覆盖 `SIE`，返回后断言无法独立观测返回窗口内是否清除了 `SIE`；
+// `XS` 为只读扩展状态汇总，保留为状态断言，不计入故障注入覆盖。
+const SSTATUS_RETURN_INJECT_MASK: usize = (1 << 5) | (3 << 9) | (3 << 13);
 const SSTATUS_UXL_MASK: usize = 0b11 << 32;
 const SSTATUS_UXL_64: usize = 0b10 << 32;
 
@@ -141,8 +145,8 @@ pub fn handle_kernel_test(context: &mut TrapContext) -> bool {
     } else {
         assert_eq!(context.sp() & 15, 0, "nested kernel sp alignment");
     }
-    // 故意在保存的 `sstatus` 中清零 `SPP` 并置位禁用位，验证 `.Lrv_return_kernel` 能否强制修正回安全的 S-mode 状态。
-    context.sstatus = (context.sstatus & !SSTATUS_SPP) | SSTATUS_DISABLED_MASK;
+    // 故意在保存的 `sstatus` 中清零 `SPP` 并置位 `SPIE`/`VS`/`FS`，验证 `.Lrv_return_kernel` 返回后仍保持 S-mode 且关闭中断与扩展。
+    context.sstatus = (context.sstatus & !SSTATUS_SPP) | SSTATUS_RETURN_INJECT_MASK;
     context.set_pc(context.pc() + 4); // `probes.S` 已禁用压缩指令，两条 `ebreak` 均为 4 字节。
     true
 }
